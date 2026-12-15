@@ -1,0 +1,15 @@
+
+{
+  "name": "flagship-commerce",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Multi-tenant event-driven commerce platform",
+  "workspaces": [
+    "apps/*",
+    "services/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "echo \"Tests not configured yet\""
+  }
+}
