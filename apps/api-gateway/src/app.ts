@@ -8,6 +8,7 @@ import authTestRoutes from "./modules/auth/auth.routes.js";
 import { notFoundMiddleware } from "./middleware/not-found.middleware.js";
 import { errorMiddleware } from "./middleware/error.middleware.js";
 import { requestLogger } from "./middleware/request-logger.middleware.js";
+import tenantRoutes from "./modules/tenant/tenant.routes.js";
 
 const app = express();
 app.use(requestLogger);
@@ -35,6 +36,7 @@ app.use(express.json({ limit: "100kb" }));
 // 4. Application routes
 app.use("/health", healthRoutes);
 app.use("/auth", authTestRoutes);
+app.use("/tenant", tenantRoutes);
 
 // 5. Unknown routes
 app.use(notFoundMiddleware);
