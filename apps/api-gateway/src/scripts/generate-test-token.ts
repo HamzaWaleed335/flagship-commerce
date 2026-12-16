@@ -10,7 +10,7 @@ const privateKey = await importPKCS8(privateKeyPem, "RS256");
 
 const token = await new SignJWT({
   tenantId: "tenant-123",
-  roles: ["merchant"]
+  roles: ["customer"]
 })
   .setProtectedHeader({ alg: "RS256" })
   .setSubject("user-123")
