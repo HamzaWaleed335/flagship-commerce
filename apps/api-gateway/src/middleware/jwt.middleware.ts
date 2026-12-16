@@ -1,11 +1,15 @@
 
 import type { Request, Response, NextFunction } from "express";
-import { importSPKI, jwtVerify } from "jose";
+import {
+  importSPKI,
+  jwtVerify,
+  errors as joseErrors
+} from "jose";
 
 import { env } from "../config/env.js";
 import { AppError } from "../errors/app-error.js";
 import type { AuthenticatedUser } from "../types/auth.types.js";
-import { errors as joseErrors } from "jose";
+import { isRole } from "../types/permission.types.js";
 
 declare global {
   namespace Express {
@@ -29,7 +33,15 @@ function getVerificationKey() {
   verificationKeyPromise ??= importSPKI(
     Buffer.from(env.JWT_PUBLIC_KEY_BASE64, "base64").toString("utf8"),
     "RS256"
-  );
+  ).catch(() => {
+    verificationKeyPromise = undefined;
+
+    throw new AppError(
+      500,
+      "AUTHENTICATION_KEY_INVALID",
+      "Authentication service configuration error"
+    );
+  });
 
   return verificationKeyPromise;
 }
@@ -83,10 +95,7 @@ export async function authenticate(
       payload.tenantId.trim().length === 0 ||
       !Array.isArray(payload.roles) ||
       payload.roles.length === 0 ||
-      !payload.roles.every(
-        (role): role is string =>
-          typeof role === "string" && role.trim().length > 0
-      )
+      !payload.roles.every(isRole)
     ) {
       throw new AppError(
         401,
@@ -95,14 +104,16 @@ export async function authenticate(
       );
     }
 
+    const roles = payload.roles.filter(isRole);
+
     req.user = {
       userId: payload.sub,
       tenantId: payload.tenantId,
-      roles: payload.roles
+      roles
     };
 
     next();
-   } catch (error) {
+  } catch (error) {
     if (error instanceof AppError) {
       next(error);
       return;
@@ -119,10 +130,6 @@ export async function authenticate(
       return;
     }
 
-    // Unexpected server-side errors must remain server errors.
     next(error);
   }
-
-    
-  }
-
+}

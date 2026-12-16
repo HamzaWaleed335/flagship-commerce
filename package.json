@@ -9,7 +9,7 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "echo \"Tests not configured yet\""
+    "test": "npm run test --workspace=@flagship/api-gateway"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
