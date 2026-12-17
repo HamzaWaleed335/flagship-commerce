@@ -15,7 +15,9 @@ const envSchema = z
 
     JWT_AUDIENCE: z.string().min(1).optional(),
 
-    JWT_PUBLIC_KEY_BASE64: z.string().min(1).optional()
+    JWT_PUBLIC_KEY_BASE64: z.string().min(1).optional(),
+    REDIS_URL: z.string().url().default("redis://127.0.0.1:6379"),
+    TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
   })
   .superRefine((data, ctx) => {
     const jwtValues = [

@@ -9,11 +9,13 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "generate:test-token": "tsx src/scripts/generate-test-token.ts",
+    "redis:check": "tsx src/scripts/check-redis.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "dependencies": {
-    "dotenv": "^18.0.10"
+    "dotenv": "^18.0.10",
+    "ioredis": "^6.2.0"
   },
   "devDependencies": {
     "@types/supertest": "^7.2.1",

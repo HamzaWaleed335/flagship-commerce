@@ -1,0 +1,1 @@
+npm run generate:test-token --workspace=@flagship/api-gateway
