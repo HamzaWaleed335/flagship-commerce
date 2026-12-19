@@ -16,11 +16,21 @@ describe("LeakyBucketService", () => {
   });
 
   afterAll(async () => {
-    await redis.del(testKey);
-    if (redis.status === "ready") {
-      await redis.quit();
-    }
-  });
+  if (redis.status !== "ready") {
+    return;
+  }
+
+  await redis.del(
+    ...[
+      "first",
+      "schedule",
+      "full",
+      "concurrency",
+      "provider-a",
+      "provider-b",
+    ].map((suffix) => `${testKey}:${suffix}`),
+  );
+});
 
   it("should schedule the first request immediately", async () => {
     const result = await service.reserve({

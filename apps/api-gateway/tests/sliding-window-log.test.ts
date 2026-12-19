@@ -16,7 +16,7 @@ describe("SlidingWindowLogService", () => {
 
   afterAll(async () => {
     if (redis.status === "ready") {
-      await redis.quit();
+     
     }
   });
 

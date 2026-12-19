@@ -6,6 +6,7 @@ import express, {
 } from "express";
 import request from "supertest";
 import { describe, it, expect } from "vitest";
+import "../src/types/express.d.ts";
 
 import { resolveTenant } from "../src/middleware/tenant-resolution.middleware.js";
 import type { AuthenticatedUser } from "../src/types/auth.types.js";

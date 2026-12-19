@@ -44,7 +44,7 @@ describe("General rate-limit middleware", () => {
 
   afterAll(async () => {
     if (redis.status === "ready") {
-      await redis.quit();
+      
     }
   });
 

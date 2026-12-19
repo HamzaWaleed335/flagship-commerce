@@ -1,112 +1,144 @@
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import {
-  RedisCircuitBreaker,
-  RedisCircuitOpenError,
-} from "../src/infra/redis/redis-circuit-breaker.js";
+import { redis } from "../src/infra/redis/redis.client.js";
+import { LeakyBucketService } from "../src/modules/rate-limit/leaky-bucket.service.js";
 
-describe("RedisCircuitBreaker", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+describe("LeakyBucketService", () => {
+  const service = new LeakyBucketService();
+  const testKey = `test:leaky-bucket:${randomUUID()}`;
 
-  it("should remain closed when operations succeed", async () => {
-    const breaker = new RedisCircuitBreaker(3, 5000);
+  const testKeys = [
+    `${testKey}:first`,
+    `${testKey}:schedule`,
+    `${testKey}:full`,
+    `${testKey}:concurrency`,
+    `${testKey}:provider-a`,
+    `${testKey}:provider-b`,
+  ];
 
-    await expect(
-      breaker.execute(async () => "success"),
-    ).resolves.toBe("success");
-
-    expect(breaker.currentState).toBe("closed");
-  });
-
-  it("should open after three dependency failures", async () => {
-    const breaker = new RedisCircuitBreaker(3, 5000);
-    const fail = async () => {
-      throw new Error("Redis unavailable");
-    };
-
-    for (let i = 0; i < 3; i++) {
-      await expect(
-        breaker.execute(fail),
-      ).rejects.toThrow("Redis unavailable");
+  beforeAll(async () => {
+    if (redis.status === "wait") {
+      await redis.connect();
     }
 
-    expect(breaker.currentState).toBe("open");
+    if (redis.status !== "ready") {
+      await new Promise<void>((resolve, reject) => {
+        const onReady = () => {
+          cleanup();
+          resolve();
+        };
 
-    await expect(
-      breaker.execute(async () => "success"),
-    ).rejects.toBeInstanceOf(RedisCircuitOpenError);
+        const onError = (error: Error) => {
+          cleanup();
+          reject(error);
+        };
+
+        const cleanup = () => {
+          redis.off("ready", onReady);
+          redis.off("error", onError);
+        };
+
+        redis.once("ready", onReady);
+        redis.once("error", onError);
+
+        // Avoid missing the ready event between checking and subscribing.
+        if (redis.status === "ready") {
+          cleanup();
+          resolve();
+        }
+      });
+    }
   });
 
-  it("should not count unrelated errors as dependency failures", async () => {
-    const breaker = new RedisCircuitBreaker(3, 5000);
+  afterAll(async () => {
+    // Delete only this test suite's keys.
+    // Do not quit the shared application Redis client.
+    if (redis.status === "ready") {
+      await redis.del(...testKeys);
+    }
+  });
 
-    const fail = async () => {
-      throw new Error("Application bug");
+  it("should schedule the first request immediately", async () => {
+    const result = await service.reserve({
+      key: testKeys[0]!,
+      capacity: 3,
+      leakIntervalMs: 1000,
+    });
+
+    expect(result.allowed).toBe(true);
+    expect(result.queueDepth).toBe(1);
+    expect(result.scheduledAt).not.toBeNull();
+    expect(result.retryAfterMs).toBe(0);
+  });
+
+  it("should schedule subsequent requests one interval apart", async () => {
+    const first = await service.reserve({
+      key: testKeys[1]!,
+      capacity: 3,
+      leakIntervalMs: 1000,
+    });
+
+    const second = await service.reserve({
+      key: testKeys[1]!,
+      capacity: 3,
+      leakIntervalMs: 1000,
+    });
+
+    expect(first.allowed).toBe(true);
+    expect(second.allowed).toBe(true);
+    expect(second.queueDepth).toBe(2);
+    expect(second.scheduledAt! - first.scheduledAt!).toBe(1000);
+  });
+
+  it("should reject requests when the bucket is full", async () => {
+    const options = {
+      key: testKeys[2]!,
+      capacity: 2,
+      leakIntervalMs: 60_000,
     };
 
-    for (let i = 0; i < 3; i++) {
-      await expect(
-        breaker.execute(fail, () => false),
-      ).rejects.toThrow("Application bug");
-    }
+    await service.reserve(options);
+    await service.reserve(options);
 
-    expect(breaker.currentState).toBe("closed");
+    const rejected = await service.reserve(options);
+
+    expect(rejected.allowed).toBe(false);
+    expect(rejected.queueDepth).toBe(2);
+    expect(rejected.scheduledAt).toBeNull();
+    expect(rejected.retryAfterMs).toBeGreaterThan(0);
   });
 
-  it("should close after a successful half-open probe", async () => {
-    vi.useFakeTimers();
-
-    const breaker = new RedisCircuitBreaker(1, 5000);
-
-    await expect(
-      breaker.execute(async () => {
-        throw new Error("Redis unavailable");
-      }),
-    ).rejects.toThrow();
-
-    expect(breaker.currentState).toBe("open");
-
-    await vi.advanceTimersByTimeAsync(5000);
-
-    await expect(
-      breaker.execute(async () => "recovered"),
-    ).resolves.toBe("recovered");
-
-    expect(breaker.currentState).toBe("closed");
-  });
-
-  it("should allow only one recovery probe at a time", async () => {
-    vi.useFakeTimers();
-
-    const breaker = new RedisCircuitBreaker(1, 5000);
-
-    await expect(
-      breaker.execute(async () => {
-        throw new Error("Redis unavailable");
-      }),
-    ).rejects.toThrow();
-
-    await vi.advanceTimersByTimeAsync(5000);
-
-    let finishProbe!: (value: string) => void;
-
-    const probe = breaker.execute(
-      () =>
-        new Promise<string>((resolve) => {
-          finishProbe = resolve;
+  it("should allow exactly the bucket capacity under concurrency", async () => {
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        service.reserve({
+          key: testKeys[3]!,
+          capacity: 5,
+          leakIntervalMs: 60_000,
         }),
+      ),
     );
 
-    await expect(
-      breaker.execute(async () => "another probe"),
-    ).rejects.toBeInstanceOf(RedisCircuitOpenError);
+    expect(results.filter((result) => result.allowed)).toHaveLength(5);
+    expect(results.filter((result) => !result.allowed)).toHaveLength(15);
+  });
 
-    finishProbe("recovered");
+  it("should isolate different provider keys", async () => {
+    const first = await service.reserve({
+      key: testKeys[4]!,
+      capacity: 1,
+      leakIntervalMs: 60_000,
+    });
 
-    await expect(probe).resolves.toBe("recovered");
-    expect(breaker.currentState).toBe("closed");
+    const second = await service.reserve({
+      key: testKeys[5]!,
+      capacity: 1,
+      leakIntervalMs: 60_000,
+    });
+
+    expect(first.allowed).toBe(true);
+    expect(second.allowed).toBe(true);
   });
 });

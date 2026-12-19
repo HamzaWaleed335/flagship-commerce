@@ -13,6 +13,7 @@ import { stripUntrustedHeaders } from "./middleware/strip-untrusted-headers.midd
 
 
 const app = express();
+
 app.use(requestLogger);
 // 1. Security headers
 app.use(helmet());
@@ -33,7 +34,14 @@ app.use(
 );
 
 // 3. Request body parsing and size limits
-app.use(express.json({ limit: "100kb" }));
+app.use(
+  express.json({
+    limit: "100kb",
+    verify: (req, _res, buffer) => {
+      req.rawBody = Buffer.from(buffer);
+    }
+  })
+);
 
 // 4. Application routes
 app.use("/health", healthRoutes);
