@@ -2,48 +2,54 @@
 import type { Request, Response, NextFunction } from "express";
 
 import { AppError } from "../errors/app-error.js";
-import type { TenantContext } from "../types/tenant.types.js";
+import { TenantMembershipService } from "../modules/tenant/tenant-membership.service.js";
 
-declare global {
-  namespace Express {
-    interface Request {
-      tenant?: TenantContext;
-    }
-  }
-}
+const tenantMembershipService = new TenantMembershipService();
 
-export function resolveTenant(
+export async function resolveTenant(
   req: Request,
   _res: Response,
   next: NextFunction
-): void {
-  const authenticatedUser = req.user;
+): Promise<void> {
+  try {
+    const authenticatedUser = req.user;
 
-  if (!authenticatedUser) {
-    next(
-      new AppError(
+    if (!authenticatedUser) {
+      throw new AppError(
         401,
         "AUTHENTICATION_REQUIRED",
         "Authentication required"
-      )
-    );
-    return;
-  }
+      );
+    }
 
-  const tenantId = authenticatedUser.tenantId;
+    const tenantId = authenticatedUser.tenantId;
 
-  if (!tenantId) {
-    next(
-      new AppError(
+    if (!tenantId) {
+      throw new AppError(
         403,
         "TENANT_CONTEXT_MISSING",
         "Tenant context is required"
-      )
-    );
-    return;
+      );
+    }
+
+    const isActiveMember =
+      await tenantMembershipService.isActiveMember(
+        authenticatedUser.userId,
+        tenantId
+      );
+
+    if (!isActiveMember) {
+      throw new AppError(
+        403,
+        "TENANT_MEMBERSHIP_INVALID",
+        "You do not have access to this tenant"
+      );
+    }
+
+    req.tenant = { tenantId };
+
+    next();
+  } catch (error) {
+    next(error);
   }
-
-  req.tenant = { tenantId };
-
-  next();
 }

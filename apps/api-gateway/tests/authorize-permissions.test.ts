@@ -1,14 +1,21 @@
 
-import express, { type Request, type Response, type NextFunction } from "express";
+import express, {
+  type Request,
+  type Response,
+  type NextFunction
+} from "express";
 import request from "supertest";
 import { describe, it, expect } from "vitest";
-
-import "../src/middleware/jwt.middleware.js";
-
+import "../src/types/express.d.ts";
+import { buildAuthContext } from "../src/middleware/build-auth-context.middleware.js";
 import { authorizePermissions } from "../src/middleware/authorize-permissions.middleware.js";
+
 import type { AuthenticatedUser } from "../src/types/auth.types.js";
 
-function createTestApp(user?: AuthenticatedUser) {
+function createTestApp(
+  user?: AuthenticatedUser,
+  tenantId?: string
+) {
   const app = express();
 
   app.get(
@@ -18,8 +25,13 @@ function createTestApp(user?: AuthenticatedUser) {
         req.user = user;
       }
 
+      if (tenantId) {
+        req.tenant = { tenantId };
+      }
+
       next();
     },
+    buildAuthContext,
     authorizePermissions("reports.export"),
     (_req, res) => {
       res.status(200).json({ message: "Access granted" });
@@ -55,38 +67,44 @@ describe("authorizePermissions middleware", () => {
   });
 
   it("should reject users without the required permission", async () => {
-    const app = createTestApp({
+    const user: AuthenticatedUser = {
       userId: "user-456",
       tenantId: "tenant-123",
       roles: ["merchant"]
-    });
+    };
 
-    const response = await request(app).get("/reports");
+    const response = await request(
+      createTestApp(user, "tenant-123")
+    ).get("/reports");
 
     expect(response.status).toBe(403);
   });
 
   it("should allow users with an individually granted permission", async () => {
-    const app = createTestApp({
+    const user: AuthenticatedUser = {
       userId: "user-123",
       tenantId: "tenant-123",
       roles: ["merchant"]
-    });
+    };
 
-    const response = await request(app).get("/reports");
+    const response = await request(
+      createTestApp(user, "tenant-123")
+    ).get("/reports");
 
     expect(response.status).toBe(200);
     expect(response.body.message).toBe("Access granted");
   });
 
   it("should reject the same user ID when the tenant is different", async () => {
-    const app = createTestApp({
+    const user: AuthenticatedUser = {
       userId: "user-123",
       tenantId: "tenant-456",
       roles: ["merchant"]
-    });
+    };
 
-    const response = await request(app).get("/reports");
+    const response = await request(
+      createTestApp(user, "tenant-456")
+    ).get("/reports");
 
     expect(response.status).toBe(403);
   });

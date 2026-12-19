@@ -11,13 +11,7 @@ import { AppError } from "../errors/app-error.js";
 import type { AuthenticatedUser } from "../types/auth.types.js";
 import { isRole } from "../types/permission.types.js";
 
-declare global {
-  namespace Express {
-    interface Request {
-      user?: AuthenticatedUser;
-    }
-  }
-}
+
 
 let verificationKeyPromise: ReturnType<typeof importSPKI> | undefined;
 

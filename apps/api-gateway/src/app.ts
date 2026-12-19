@@ -9,12 +9,14 @@ import { notFoundMiddleware } from "./middleware/not-found.middleware.js";
 import { errorMiddleware } from "./middleware/error.middleware.js";
 import { requestLogger } from "./middleware/request-logger.middleware.js";
 import tenantRoutes from "./modules/tenant/tenant.routes.js";
+import { stripUntrustedHeaders } from "./middleware/strip-untrusted-headers.middleware.js";
+
 
 const app = express();
 app.use(requestLogger);
 // 1. Security headers
 app.use(helmet());
-
+app.use(stripUntrustedHeaders);
 // 2. CORS policy
 app.use(
   cors({
